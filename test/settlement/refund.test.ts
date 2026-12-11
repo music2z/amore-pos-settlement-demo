@@ -17,7 +17,9 @@ import {
   orderNoDiscount,
   orderWithCoupon,
   orderWithCouponAndMembership,
+  orderWithThreeLines,
 } from "../fixtures/orders";
+import type { Order } from "../../src/settlement/types";
 
 describe("calcRefundAmount", () => {
   it("할인 없는 주문의 부분환불", () => {
@@ -46,5 +48,54 @@ describe("calcRefundAmount", () => {
     const order = orderWithCoupon(); // 86,000원, CPN-WINTER10 10% → 할인 8,600원
     const refund = calcRefundAmount(order, [{ sku: "SK-TONER-200", qty: 1 }]);
     expect(refund).toBe(21600);
+  });
+
+  // 정산 기준서 4.2 끝전 케이스: 같은 금액 3라인, 할인 100원
+  const equalThreeLines = (discountTotal: number): Order => ({
+    orderId: "O20261128-1042-0999",
+    storeId: "ST-1042",
+    businessDate: "2026-11-28",
+    items: [
+      { sku: "A", name: "A", unitPrice: 10000, qty: 1 },
+      { sku: "B", name: "B", unitPrice: 10000, qty: 1 },
+      { sku: "C", name: "C", unitPrice: 10000, qty: 1 },
+    ],
+    discounts: [{ type: "CPN", code: "CPN-DEMO", amount: discountTotal }],
+    discountTotal,
+    paidTotal: 30000 - discountTotal,
+    payMethod: "CARD",
+  });
+  const refundEach = (o: Order) =>
+    o.items.map((i) => calcRefundAmount(o, [{ sku: i.sku, qty: i.qty }]));
+  const sum = (a: number[]) => a.reduce((s, v) => s + v, 0);
+
+  it("끝전 +1: 33/33/33 합 99 → 첫 라인 34, 환불 9,966/9,967/9,967", () => {
+    const order = equalThreeLines(100);
+    const r = refundEach(order);
+    expect(r).toEqual([9966, 9967, 9967]);
+    expect(sum(r)).toBe(order.paidTotal); // 29,900
+  });
+
+  it("끝전 -1: 67/67/67 합 201 → 첫 라인 66, 환불 9,934/9,933/9,933", () => {
+    const order = equalThreeLines(200);
+    const r = refundEach(order);
+    expect(r).toEqual([9934, 9933, 9933]);
+    expect(sum(r)).toBe(order.paidTotal); // 29,800
+  });
+
+  it("orderWithThreeLines: 안분 2882/2882/4237 (끝전 0), 환불 합 = paidTotal", () => {
+    const order = orderWithThreeLines();
+    const r = refundEach(order);
+    expect(r).toEqual([30451, 30451, 44763]);
+    expect(sum(r)).toBe(order.paidTotal); // 105,665
+  });
+
+  it("3라인 전량 환불 한 번에 계산해도 paidTotal 과 같다", () => {
+    const order = equalThreeLines(100);
+    const refund = calcRefundAmount(
+      order,
+      order.items.map((i) => ({ sku: i.sku, qty: i.qty })),
+    );
+    expect(refund).toBe(order.paidTotal);
   });
 });
