@@ -1,0 +1,15 @@
+{
+  "name": "amore-pos-settlement-demo",
+  "version": "0.1.0",
+  "private": true,
+  "description": "AI 운영 에이전트 데모용 가짜 POS 정산 모듈 (의도된 버그 포함)",
+  "type": "module",
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  }
+}
