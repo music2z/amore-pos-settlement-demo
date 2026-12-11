@@ -6,11 +6,14 @@
  * 할인은 주문 단위(Order.discountTotal)로만 저장된다.
  */
 
-import type { Order, RefundLine } from "./types";
+import type { Order, OrderItem, RefundLine } from "./types";
 
 /**
  * 환불 금액 = 환불 라인 단가 × 수량 합계
- *   − 주문 할인(discountTotal) 중 환불 라인 몫 (라인 금액 비율로 안분, 원 단위 반올림)
+ *   − 환불 라인들의 주문 할인 몫 합
+ *
+ * 주문 할인은 전 라인에 금액 비율로 안분하고 각 라인 몫은 원 단위 ROUND_HALF_UP 으로 반올림한다.
+ * 반올림 잔여(끝전)는 금액이 가장 큰 라인에 붙인다.
  */
 export function calcRefundAmount(order: Order, lines: RefundLine[]): number {
   const gross = lines.reduce((sum, l) => {
@@ -27,8 +30,42 @@ export function calcRefundAmount(order: Order, lines: RefundLine[]): number {
     return gross;
   }
 
-  const allocatedDiscount = Math.round(
-    (discountTotal * gross) / orderItemsTotal,
+  const itemShares = allocateOrderDiscount(
+    order.items,
+    discountTotal,
+    orderItemsTotal,
   );
-  return gross - allocatedDiscount;
+
+  const refundDiscount = lines.reduce((sum, l) => {
+    const idx = order.items.findIndex((i) => i.sku === l.sku);
+    const item = order.items[idx];
+    return sum + Math.round((itemShares[idx] * l.qty) / item.qty);
+  }, 0);
+
+  return gross - refundDiscount;
+}
+
+/**
+ * 주문 전 라인에 할인 몫을 배분한다. 몫 합은 discountTotal 과 정확히 같다.
+ */
+function allocateOrderDiscount(
+  items: OrderItem[],
+  discountTotal: number,
+  orderItemsTotal: number,
+): number[] {
+  const lineAmounts = items.map((i) => i.unitPrice * i.qty);
+  const shares = lineAmounts.map((amt) =>
+    Math.round((discountTotal * amt) / orderItemsTotal),
+  );
+
+  const remainder =
+    discountTotal - shares.reduce((sum, s) => sum + s, 0);
+  if (remainder !== 0) {
+    let maxIdx = 0;
+    lineAmounts.forEach((amt, idx) => {
+      if (amt > lineAmounts[maxIdx]) maxIdx = idx;
+    });
+    shares[maxIdx] += remainder;
+  }
+  return shares;
 }
